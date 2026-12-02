@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { sendTelegram } from "@/lib/telegram";
+import { PROSPECTING_PAUSED } from "@/lib/prospecting/pause";
 
 // GET /api/cron/prospecting-digest — daily alert only. Never sends or
 // approves anything by itself; it exists so auto_queued leads don't sit
@@ -11,6 +12,15 @@ export async function GET(req: NextRequest) {
   const expected = `Bearer ${process.env.CRON_SECRET}`;
   if (!process.env.CRON_SECRET || auth !== expected) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (PROSPECTING_PAUSED) {
+    // Paused (see lib/prospecting/pause.ts) -- no auto_queued lead can ever
+    // be approved right now, so don't ping Telegram about leads "waiting on
+    // your go-ahead" when there's no go-ahead to give. Covers any manual
+    // trigger of this route (Vercel cron dashboard, a script, the schedule
+    // being re-added) independent of vercel.json.
+    return NextResponse.json({ queued: 0, paused: true });
   }
 
   const { data: leads, error } = await supabase
