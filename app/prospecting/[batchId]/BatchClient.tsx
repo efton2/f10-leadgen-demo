@@ -90,6 +90,7 @@ export default function BatchClient({
   const [busy, setBusy] = useState<string | null>(null); // lead id currently approving/rejecting
   const [savingEmail, setSavingEmail] = useState<string | null>(null);
   const [tickError, setTickError] = useState<string | null>(null);
+  const [prospectingPaused, setProspectingPaused] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const tickRunning = useRef(false);
   const stopped = useRef(false);
@@ -134,6 +135,11 @@ export default function BatchClient({
           if (!res.ok) throw new Error(`Tick request failed (${res.status})`);
           const data = await res.json();
           await refresh();
+          if (data.batchStatus === "paused") {
+            setProspectingPaused(true);
+            tickRunning.current = false;
+            return;
+          }
           remaining = data.remaining ?? 0;
           ok = true;
         } catch (err) {
@@ -249,7 +255,15 @@ export default function BatchClient({
       </div>
 
       {/* Progress / error banner */}
-      {tickError ? (
+      {prospectingPaused ? (
+        <div className="bg-amber-50 border border-amber-200 rounded-f10 px-5 py-3 mb-6 flex items-center gap-3">
+          <span className="inline-block w-2 h-2 rounded-full bg-amber-500" />
+          <p className="font-body text-sm text-amber-800">
+            Prospecting is paused — enrichment won&apos;t continue for this batch.
+            {workingCount > 0 && ` ${workingCount} lead${workingCount === 1 ? "" : "s"} will stay as-is until it's re-enabled.`}
+          </p>
+        </div>
+      ) : tickError ? (
         <div className="bg-red-50 border border-red-200 rounded-f10 px-5 py-3 mb-6 flex items-center gap-3">
           <span className="inline-block w-2 h-2 rounded-full bg-red-500" />
           <p className="font-body text-sm text-red-800 flex-1">{tickError}</p>
