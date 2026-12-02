@@ -22,6 +22,7 @@ import { UsageMeter, mergeUsage, UsageSnapshot } from "@/lib/usage";
 import { sendTelegram } from "@/lib/telegram";
 import { qualifiesForAutoApprove } from "@/lib/prospecting/autoApprove";
 import { isSuppressed } from "@/lib/suppression";
+import { PROSPECTING_PAUSED } from "@/lib/prospecting/pause";
 
 const WORKING_STATUSES = ["queued", "details_done", "audited", "competitive_done", "proposal_done"];
 const TIME_BUDGET_MS = 240_000;
@@ -61,6 +62,15 @@ interface BatchRow {
 }
 
 export async function runTick(batchId: string): Promise<{ processed: number; remaining: number; batchStatus: string }> {
+  if (PROSPECTING_PAUSED) {
+    // Prospecting is paused (see lib/prospecting/pause.ts) -- don't advance
+    // any lead, spend on enrichment APIs, or ping Telegram. Batch creation is
+    // already blocked, but this also covers any batch that was already
+    // 'running' before the pause took effect, and makes the flag the actual
+    // single source of truth rather than relying on the cron being removed.
+    return { processed: 0, remaining: 0, batchStatus: "paused" };
+  }
+
   const deadline = Date.now() + TIME_BUDGET_MS;
   let processed = 0;
 
