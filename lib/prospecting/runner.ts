@@ -62,15 +62,6 @@ interface BatchRow {
 }
 
 export async function runTick(batchId: string): Promise<{ processed: number; remaining: number; batchStatus: string }> {
-  if (PROSPECTING_PAUSED) {
-    // Prospecting is paused (see lib/prospecting/pause.ts) -- don't advance
-    // any lead, spend on enrichment APIs, or ping Telegram. Batch creation is
-    // already blocked, but this also covers any batch that was already
-    // 'running' before the pause took effect, and makes the flag the actual
-    // single source of truth rather than relying on the cron being removed.
-    return { processed: 0, remaining: 0, batchStatus: "paused" };
-  }
-
   const deadline = Date.now() + TIME_BUDGET_MS;
   let processed = 0;
 
@@ -81,6 +72,23 @@ export async function runTick(batchId: string): Promise<{ processed: number; rem
     .single();
 
   if (!batch) return { processed: 0, remaining: 0, batchStatus: "not_found" };
+
+  if (PROSPECTING_PAUSED) {
+    // Prospecting is paused (see lib/prospecting/pause.ts) -- don't advance
+    // any lead, spend on enrichment APIs, or ping Telegram. Batch creation is
+    // already blocked, but this also covers any batch that was already
+    // 'running' before the pause took effect, and makes the flag the actual
+    // single source of truth rather than relying on the cron being removed.
+    // Report the real remaining count (not 0) so a caller that only checks
+    // `remaining`, like the cron route's own response, can't mistake a
+    // paused-and-frozen batch for one that actually finished.
+    const { count: remaining } = await supabase
+      .from("prospecting_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("batch_id", batchId)
+      .in("status", WORKING_STATUSES);
+    return { processed: 0, remaining: remaining ?? 0, batchStatus: "paused" };
+  }
 
   while (Date.now() < deadline) {
     const lead = await claimNextLead(batchId);
